@@ -1,0 +1,106 @@
+version: "3.9"
+
+services:
+  # ─────────────────────────────────────────────
+  # Brain AI System
+  # ─────────────────────────────────────────────
+  brain:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: brain-ai
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: 8080
+      MODEL_NAME: llama3
+      MODEL_ENDPOINT: http://ollama:11434/api
+      MEMORY_DIR: /data/memory
+      MCP_SERVER_ADDR: mcp-server:3000
+    volumes:
+      - brain-memory:/data/memory
+      - brain-logs:/data/logs
+    depends_on:
+      ollama:
+        condition: service_healthy
+    networks:
+      - brain-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+  # ─────────────────────────────────────────────
+  # Ollama — Local LLM Server
+  # ─────────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: brain-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+    networks:
+      - brain-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    # GPU support (uncomment if NVIDIA GPU available):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  # ─────────────────────────────────────────────
+  # MCP Tool Server — External Tools Gateway
+  # ─────────────────────────────────────────────
+  # mcp-server:
+  #   image: node:20-alpine
+  #   container_name: brain-mcp
+  #   working_dir: /app
+  #   command: node server.js
+  #   ports:
+  #     - "3000:3000"
+  #   networks:
+  #     - brain-net
+
+  # ─────────────────────────────────────────────
+  # Prometheus — Metrics (Optional)
+  # ─────────────────────────────────────────────
+  # prometheus:
+  #   image: prom/prometheus:latest
+  #   container_name: brain-prometheus
+  #   ports:
+  #     - "9090:9090"
+  #   volumes:
+  #     - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml
+  #   networks:
+  #     - brain-net
+
+# ─────────────────────────────────────────────
+# Volumes
+# ─────────────────────────────────────────────
+volumes:
+  brain-memory:
+    driver: local
+  brain-logs:
+    driver: local
+  ollama-models:
+    driver: local
+
+# ─────────────────────────────────────────────
+# Networks
+# ─────────────────────────────────────────────
+networks:
+  brain-net:
+    driver: bridge
